@@ -3320,6 +3320,7 @@ _setPageSrc(wrap, img, blobUrl) {
     if (a && Date.now() - a.t < 8000 && (this._userScrolledAt || 0) < a.t) {
       const ai = wrap.querySelectorAll("img")[a.idx];
       if (ai && ai.offsetHeight > 0) {
+        this._progScrollAt = Date.now();
         wrap.scrollTop = Math.max(
           0,
           ai.offsetTop + a.ratio * ai.offsetHeight,
@@ -3334,7 +3335,10 @@ _setPageSrc(wrap, img, blobUrl) {
     let adj = 0;
     if (top + oldH <= cur) adj = d;
     else if (top < cur) adj = (d * (cur - top)) / oldH;
-    if (adj) wrap.scrollTop = cur + adj;
+    if (adj) {
+      this._progScrollAt = Date.now();
+      wrap.scrollTop = cur + adj;
+    }
   };
   if (img.complete && img.naturalHeight) fix();
   else img.addEventListener("load", fix, { once: true });
@@ -3357,46 +3361,62 @@ _setPageSrc(wrap, img, blobUrl) {
       }
 
       // ── UI: гистерезис показа/скрытия ──
+      // Устойчиво к «шуму» вёрстки: у Comizy реальная высота кадра часто не совпадает с заглушкой,
+      // при догрузке читалка сама сдвигает скролл, меняется высота ленты, а при показе/скрытии
+      // системных панелей меняется и высота экрана. Раньше всё это принималось за движение пальца
+      // и интерфейс «дёргался». Поэтому:
+      //  • скролл, вызванный самой читалкой (компенсация высоты), игнорируем;
+      //  • после смены состояния 700 мс не переключаем обратно;
+      //  • скрываем, только когда человек реально уходит ОТ края (у низа — вверх, у верха — вниз).
       {
+        const nowU = Date.now();
         const showUI = () => {
           if (modal.classList.contains("ui-hidden")) {
             modal.classList.remove("ui-hidden");
             this._syncStatusBar();
-            this._lastAutoShowAt = Date.now();
+            this._lastAutoShowAt = nowU;
+            this._uiLockUntil = nowU + 700;
           }
         };
         const hideUI = () => {
           if (!modal.classList.contains("ui-hidden")) {
             modal.classList.add("ui-hidden");
             this._syncStatusBar();
+            this._uiLockUntil = nowU + 700;
           }
         };
 
-        const st = wrap.scrollTop;
-        const stMax = wrap.scrollHeight - wrap.clientHeight;
-        const SHOW_EDGE = 80;
-        const HIDE_EDGE = 200;
-        const atTopShow = st <= SHOW_EDGE;
-        const atTopHide = st > HIDE_EDGE;
-        const atBottomShow = st >= stMax - SHOW_EDGE;
-        const atBottomHide = st < stMax - HIDE_EDGE;
-        const isButtonMode = this._settings.nextChapter === "button";
-        const atStartManga = !this._prevChapter;
-        const atEndManga = !this._nextChapter;
-        const isUserScroll = Date.now() - (this._userScrolledAt || 0) <= 500;
+        const locked = nowU < (this._uiLockUntil || 0);
+        const selfScroll = nowU - (this._progScrollAt || 0) < 150;
 
-        const inShowZone =
-          (isButtonMode && (atTopShow || atBottomShow)) ||
-          (atStartManga && atTopShow) ||
-          (atEndManga && atBottomShow);
-        const inHideZone =
-          (isButtonMode && (atTopHide || atBottomHide)) ||
-          (atStartManga && atTopHide) ||
-          (atEndManga && atBottomHide);
+        if (!locked && !selfScroll) {
+          const st = wrap.scrollTop;
+          const stMax = wrap.scrollHeight - wrap.clientHeight;
+          const SHOW_EDGE = 80;
+          const HIDE_EDGE = 200;
+          const atTopShow = st <= SHOW_EDGE;
+          const atTopHide = st > HIDE_EDGE && this._scrollDir === "down";
+          const atBottomShow = st >= stMax - SHOW_EDGE;
+          const atBottomHide =
+            st < stMax - HIDE_EDGE && this._scrollDir === "up";
+          const isButtonMode = this._settings.nextChapter === "button";
+          const atStartManga = !this._prevChapter;
+          const atEndManga = !this._nextChapter;
+          const isUserScroll = nowU - (this._userScrolledAt || 0) <= 500;
 
-        const uiHidden = modal.classList.contains("ui-hidden");
-        if (uiHidden && inShowZone) showUI();
-        else if (!uiHidden && inHideZone && isUserScroll) hideUI();
+          const inShowZone =
+            (isButtonMode && (atTopShow || atBottomShow)) ||
+            (atStartManga && atTopShow) ||
+            (atEndManga && atBottomShow);
+          const inHideZone =
+            (isButtonMode && (atTopHide || atBottomHide)) ||
+            (atStartManga && atTopHide) ||
+            (atEndManga && atBottomHide);
+
+          const uiHidden = modal.classList.contains("ui-hidden");
+          if (uiHidden && inShowZone) showUI();
+          else if (!uiHidden && inHideZone && isUserScroll) hideUI();
+        }
       }
 
       // ── Текущий фрейм ──
