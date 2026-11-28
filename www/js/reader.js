@@ -1477,9 +1477,7 @@ const SlashLibReader = {
       return;
     }
 
-    const sorted = list
-      .slice()
-      .sort((a, b) => parseFloat(a.number) - parseFloat(b.number));
+    const sorted = list.slice().sort((a, b) => this._chapCmp(a, b));
     const idx = sorted.findIndex((c) => c.id === chap.id);
     const target = sorted[idx + 1] || sorted[idx - 1] || null;
     const fullSlug = this._fullSlug;
@@ -1818,6 +1816,14 @@ const SlashLibReader = {
     else nav.classList.remove("hidden");
   },
 
+  // Порядок глав: сначала том, потом номер (у тайтлов с томами номера повторяются: Том 1 Гл. 2 и Том 2 Гл. 2)
+  _chapCmp(a, b) {
+    const va = parseFloat(a.volume) || 0,
+      vb = parseFloat(b.volume) || 0;
+    if (va !== vb) return va - vb;
+    return (parseFloat(a.number) || 0) - (parseFloat(b.number) || 0);
+  },
+
   _openChaptersList() {
     const modal = document.getElementById("readerChaptersModal");
     const panel = document.getElementById("readerChaptersPanel");
@@ -1845,9 +1851,7 @@ const SlashLibReader = {
     } else {
       const current = this.getCurrentChapterBounds();
       const currentId = current ? current.chapterId : null;
-      const sorted = chapters
-        .slice()
-        .sort((a, b) => (a.number || 0) - (b.number || 0));
+      const sorted = chapters.slice().sort((a, b) => this._chapCmp(a, b));
       list.innerHTML = sorted
         .map((c) => {
           const isCurrent = c.id === currentId;
@@ -2432,9 +2436,7 @@ const SlashLibReader = {
     const chapters = this._chaptersList || [];
     const current = this.getCurrentChapterBounds();
     const currentId = current ? current.chapterId : null;
-    const sorted = chapters
-      .slice()
-      .sort((a, b) => parseFloat(a.number) - parseFloat(b.number));
+    const sorted = chapters.slice().sort((a, b) => this._chapCmp(a, b));
     const eyeOpenSVG =
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
     const eyeClosedSVG =
