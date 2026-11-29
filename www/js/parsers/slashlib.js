@@ -8,6 +8,16 @@ slashlib.js — Slashlib: токен, API, поиск, подгрузка дет
 // Статус проекта из ответа API.
 // Поддерживает {id, label}, {id, name}, строку и число.
 // Нормализует ё→е, чтобы «Завершён» ловился так же, как «Завершен».
+// Автор со SlashLib: поле «автор» важнее; если автора нет — берём «художника»
+function slashlibAuthorsText(d, fallback) {
+  const names = (arr) => (Array.isArray(arr) ? arr : []).map(a => a && a.name).filter(Boolean);
+  const a = names(d && d.authors);
+  if (a.length) return a.join(', ');
+  const art = names(d && d.artists);
+  if (art.length) return art.join(', ');
+  return fallback || '';
+}
+
 function parseSlashlibStatus(raw) {
   let id = null;
   let label = '';
@@ -118,7 +128,7 @@ async function slashlibSearchApi(query, token) {
 
 async function fetchSlashlibDetailsApi(slug, token) {
   try {
-    const fields = ['background', 'eng_name', 'otherNames', 'summary', 'releaseDate', 'country', 'authors', 'genres', 'tags'];
+    const fields = ['background', 'eng_name', 'otherNames', 'summary', 'releaseDate', 'country', 'authors', 'artists', 'genres', 'tags'];
     const query = fields.map((f, i) => `fields[${i}]=${f}`).join('&');
     const apiUrl = `https://hapi.hentaicdn.org/api/manga/${slug}?${query}`;
     const res = await fetch(apiUrl, {
@@ -148,7 +158,7 @@ async function fetchSlashlibDetailsApi(slug, token) {
       otherNames,
       cover: d.cover ? d.cover.default : '',
       description: desc,
-      country: d.authors ? d.authors.map(a => a.name).join(', ') : '',
+      country: slashlibAuthorsText(d, ''),
       tags: allTags,
       year: yearStr,
       pages: chapterCount,
@@ -452,7 +462,7 @@ async function loadSlashlibDetailsNative(r, resultsEl, token) {
   }
   resultsEl.innerHTML = '<div class="tmdb-status">Загружаю данные через API…</div>';
   try {
-    const fields = ['background', 'eng_name', 'otherNames', 'summary', 'releaseDate', 'country', 'authors', 'genres', 'tags'];
+    const fields = ['background', 'eng_name', 'otherNames', 'summary', 'releaseDate', 'country', 'authors', 'artists', 'genres', 'tags'];
     const query = fields.map((f, i) => `fields[${i}]=${f}`).join('&');
     const apiUrl = `https://hapi.hentaicdn.org/api/manga/${r.slug_url}?${query}`;
     const res = await fetch(apiUrl, {
@@ -489,7 +499,7 @@ async function loadSlashlibDetailsNative(r, resultsEl, token) {
       otherNames,
       cover: d.cover ? d.cover.default : '',
       description: desc,
-      country: d.authors ? d.authors.map(a => a.name).join(', ') : '',
+      country: slashlibAuthorsText(d, ''),
       tags: allTags,
       year: yearStr,
       pages: chapterCount,
