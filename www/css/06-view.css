@@ -1092,12 +1092,12 @@
 /* ── Кэш манги: кнопка, метка, модалка ── */
 .view-footer .actions .btn.cache-btn{
   width:38px; min-width:38px; max-width:38px; padding:0;
-  background:#8f7fb0 !important; color:#fff;
-  box-shadow:0 0 4px rgba(143,127,176,.5), 0 0 10px rgba(143,127,176,.25);
+  background:#7879ff !important; color:#fff;
+  box-shadow:0 0 4px rgba(120,121,255,.5), 0 0 10px rgba(120,121,255,.25);
 }
 .view-footer .actions .btn.cache-btn svg{ display:block; width:17px; height:17px; }
-.view-footer .actions .btn.cache-btn:active{ background:#a496c4 !important; }
-.cache-mark{ display:inline-flex; vertical-align:middle; margin-left:8px; color:#a496c4; }
+.view-footer .actions .btn.cache-btn:active{ background:#9a9bff !important; }
+.cache-mark{ display:inline-flex; vertical-align:middle; margin-left:8px; color:#9a9bff; }
 .cache-mark[hidden]{ display:none; }
 .cache-modal{
   position:fixed; inset:0; z-index:600; background:rgba(0,0,0,.6);
@@ -1115,12 +1115,12 @@
 .cache-lang{ font-size:15px; }
 .cache-sub{ font-size:12px; color:var(--fg2,#9a9aa8); margin-top:2px; }
 .cache-bar{ height:5px; background:rgba(255,255,255,.1); border-radius:3px; margin-top:8px; overflow:hidden; }
-.cache-bar i{ display:block; height:100%; background:#8f7fb0; transition:width .3s; }
+.cache-bar i{ display:block; height:100%; background:#7879ff; transition:width .3s; }
 .cache-err{ font-size:12px; color:#ff8a8a; margin-top:6px; }
 .cache-acts{ display:flex; gap:8px; }
 .cache-act{
   width:38px; height:38px; border:0; border-radius:10px; display:flex; align-items:center; justify-content:center;
-  background:#8f7fb0; color:#fff; cursor:pointer;
+  background:#7879ff; color:#fff; cursor:pointer;
 }
 .cache-act.x{ background:rgba(255,255,255,.1); color:#e0b0b0; }
 .cache-hint{ font-size:12px; color:var(--fg2,#9a9aa8); margin:4px 0 14px; }

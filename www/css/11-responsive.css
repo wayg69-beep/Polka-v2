@@ -326,6 +326,7 @@ animation:none !important;
 .view-footer::before{ display:none !important; }
 .view-footer .actions{ justify-content:center; }
 .view-footer .actions .btn{ flex:1 1 0; }
+.view-footer .actions .btn.cache-btn,
 .view-footer .actions .btn.edit-btn,
 .view-footer .actions .btn.refresh-btn{ 
   flex: 0 0 44px; 
