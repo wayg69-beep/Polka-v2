@@ -233,8 +233,40 @@ async function nativeFetch(url, headers = {}) {
     console.warn('CapacitorHttp недоступен, падаем на обычный fetch');
     return fetch(url, { headers });
   }
-  
-  const res = await CHttp.get({ url, headers });
+
+  // ── Офлайн-кэш: если ответ на этот URL лежит в кэше — подставляем его
+  //    при отсутствии сети или сбое запроса (см. offline-cache.js)
+  const OC = window.OfflineCache;
+  let cached = false;
+  if (OC) {
+    try { await OC.ready; cached = OC.hasUrl(url); } catch (e) {}
+  }
+  if (cached && navigator.onLine === false) {
+    const r = await OC.replay(url);
+    if (r) return r;
+  }
+
+  let res;
+  try {
+    res = cached
+      ? await Promise.race([
+          CHttp.get({ url, headers }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 12000))
+        ])
+      : await CHttp.get({ url, headers });
+  } catch (e) {
+    if (cached) {
+      const r = await OC.replay(url);
+      if (r) { console.warn('[Cache] сеть недоступна, ответ из кэша:', url); return r; }
+    }
+    throw e;
+  }
+  if (cached && (res.status === 0 || res.status >= 500)) {
+    const r = await OC.replay(url);
+    if (r) { console.warn('[Cache] HTTP ' + res.status + ', ответ из кэша:', url); return r; }
+  }
+  if (OC) { try { OC.onResponse(url, res.status, res.data); } catch (e) {} }
+
   return {
     ok: res.status >= 200 && res.status < 300,
     status: res.status,

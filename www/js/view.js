@@ -412,6 +412,7 @@ const hasComizy = group === 'comic' && it.link_comizy && it.link_comizy.includes
 const showReadBtn = hasSlashlib || hasComizy;
   const showComizyReadBtn = group === 'comic' && it.link_comizy && it.link_comizy.includes('comizy.io');
   
+    const CACHE_MARK = `<span class="cache-mark" title="В кэше" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 11 12 16 17 11"/><path d="M5 20h14"/></svg></span>`;
     panel.innerHTML = `
     <div class="view-body">
       <div class="view-header">
@@ -425,8 +426,8 @@ const showReadBtn = hasSlashlib || hasComizy;
 </div>
         <div class="view-info">
           ${(isMobile && group !== 'music' && it.title_en)
-            ? `<h3 class="view-title-h"><span>${esc(it.title || 'Без названия')}</span><span class="view-title-sep">|</span><span class="view-title-en">${esc(it.title_en)}</span></h3>`
-            : `<h3 class="view-title-h">${esc(it.title || 'Без названия')}</h3>`}
+            ? `<h3 class="view-title-h"><span>${esc(it.title || 'Без названия')}</span><span class="view-title-sep">|</span><span class="view-title-en">${esc(it.title_en)}</span>${CACHE_MARK}</h3>`
+            : `<h3 class="view-title-h">${esc(it.title || 'Без названия')}${CACHE_MARK}</h3>`}
           ${sublineHtml}
                                     <div class="view-pills">
 ${pagesPill}
@@ -456,6 +457,9 @@ ${showReadBtn ? `<button class="btn btn-read-manga" id="btnReadSlashlib" title="
     <button class="btn primary refresh-btn" id="viewRefresh" title="Обновить данные">
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><polyline points="21 4 21 10 15 10"/></svg>
 </button>
+${showReadBtn ? `<button class="btn primary cache-btn" id="viewCache" title="Кэш для чтения без интернета">
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 11 12 16 17 11"/><path d="M5 20h14"/></svg>
+</button>` : ''}
 <button class="btn primary edit-btn" id="viewEdit" title="Редактировать">
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4z"/></svg>
 </button>
@@ -537,6 +541,20 @@ if(!isManagedCover){
     ensureManualCover(it.id + '_card', it.cover, coverWidthFor('card')).catch(() => {});
   }
 } else {
+// Уменьшенная версия из сетки уже в памяти — показываем её мгновенно,
+// полную подменим, когда догрузится (без пустой обложки и без ожидания очереди)
+{
+  const quick = _coverBlobUrls.get(it.id + '_card');
+  if(quick){
+    if(fullImg && !fullImg.getAttribute('src')){
+      fullImg.src = quick;
+      fullImg.style.display = 'block';
+      const f0 = fullImg.parentNode && fullImg.parentNode.querySelector('.view-cover-fallback');
+      if(f0) f0.style.display = 'none';
+    }
+    if(wrapEl) wrapEl.style.setProperty('--ambient-img', `url("${quick}")`);
+  }
+}
 (async () => {
   const ambientBlob = await ensureCover(it.id + '_card', it.cover, coverWidthFor('card'));
   if(ambientBlob && wrapEl){
@@ -1395,6 +1413,22 @@ if(btnRefresh) {
       refreshCard(it.id);
     };
   }
+}
+
+{
+  const markEl = panel.querySelector('.cache-mark');
+  const refreshMark = () => { if (markEl) markEl.hidden = !(window.OfflineCache && OfflineCache.isCached(it)); };
+  refreshMark();
+  if (window.OfflineCache) {
+    OfflineCache.ready.then(refreshMark);
+    if (panel._cacheOff) panel._cacheOff();
+    panel._cacheOff = OfflineCache.onChange(() => {
+      if (!panel.isConnected) { panel._cacheOff && panel._cacheOff(); return; }
+      refreshMark();
+    });
+  }
+  const btnCache = panel.querySelector('#viewCache');
+  if (btnCache) btnCache.onclick = (e) => { e.stopPropagation(); OfflineCache.openModal(it); };
 }
 
 panel.querySelector('#viewEdit').onclick = () => {

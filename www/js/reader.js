@@ -762,9 +762,43 @@ const SlashLibReader = {
     this._animateZoomTo(targetZoom, clientX, clientY, 280);
   },
 
+  // размеры и хэш по готовому Blob (для кэшированных страниц)
+  async _probeFromBlob(blob) {
+    try {
+      const buf = await blob.arrayBuffer();
+      const hashBuf = await crypto.subtle.digest("SHA-256", buf);
+      const hash = Array.from(new Uint8Array(hashBuf))
+        .slice(0, 8)
+        .map((x) => x.toString(16).padStart(2, "0"))
+        .join("");
+      const dims = await new Promise((res) => {
+        const u = URL.createObjectURL(blob);
+        const im = new Image();
+        im.onload = () => { URL.revokeObjectURL(u); res({ w: im.naturalWidth, h: im.naturalHeight }); };
+        im.onerror = () => { URL.revokeObjectURL(u); res(null); };
+        im.src = u;
+      });
+      return dims ? { w: dims.w, h: dims.h, hash } : null;
+    } catch (e) {
+      return null;
+    }
+  },
+
   async _probeImageInfo(page) {
     const path = String(page.url || page.image || "").replace(/^\/+/, "");
     if (!path) return null;
+
+    if (window.OfflineCache) {
+      let ck = path;
+      if (!/^https?:\/\//i.test(path) && this._source !== "comizy" && !page.url && page.image) {
+        ck = `manga/${this._shortSlug}/chapters/${page.chapterId}/${path}`;
+      }
+      const cb = await window.OfflineCache.getImage(ck);
+      if (cb) {
+        const info = await this._probeFromBlob(cb);
+        if (info) return info;
+      }
+    }
 
     // ═══ COMIZY URL — скачиваем напрямую ═══
     const isComizySource = this._source === "comizy";
@@ -3142,6 +3176,12 @@ const SlashLibReader = {
   // Скачивает картинку: по списку зеркал, с таймаутами и до 3 кругов повторов.
   // Возвращает Blob или null. Раньше один сбой = кадр чёрный навсегда.
   async _fetchImageBlob(urls, headers, mime, mySession) {
+    // Офлайн-кэш: если страница скачана — отдаём её без сети
+    if (window.OfflineCache && urls && urls[0]) {
+      const cb = await window.OfflineCache.getImage(urls[0]);
+      if (this._sessionId !== mySession) return null;
+      if (cb) return cb;
+    }
     const CHttp = window.Capacitor?.Plugins?.CapacitorHttp;
     if (!CHttp) return null;
     const ROUNDS = 3;
