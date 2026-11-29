@@ -238,7 +238,7 @@
       document.body.appendChild(ind);
       const txt = ind.querySelector('.ptr-text');
       const THRESH = 150, MAX = 90;
-      let startY = 0, pulling = false, dy = 0;
+      let startY = 0, startX = 0, pulling = false, dy = 0, dx = 0, locked = false;
 
       const canPull = () => state.category === 'all' && content.scrollTop <= 0 && !U.running && !document.querySelector('.modal.on');
       const show = (off) => {
@@ -249,12 +249,15 @@
 
       content.addEventListener('touchstart', (e) => {
         if (!canPull() || e.touches.length !== 1) { pulling = false; return; }
-        startY = e.touches[0].clientY; dy = 0; pulling = true;
+        startY = e.touches[0].clientY; startX = e.touches[0].clientX; dy = 0; dx = 0; locked = false; pulling = true;
         ind.style.transition = 'none';
       }, { passive: true });
       content.addEventListener('touchmove', (e) => {
         if (!pulling) return;
         dy = e.touches[0].clientY - startY;
+        dx = e.touches[0].clientX - startX;
+        // Только почти вертикальное движение: любой заметный уклон вбок — это не «обновить»
+        if (Math.abs(dx) > 12 && Math.abs(dx) * 1.6 > Math.abs(dy)) { pulling = false; hide(); return; }
         if (dy <= 0 || content.scrollTop > 0) { if (dy <= 0) { pulling = false; hide(); } return; }
         if (e.cancelable) e.preventDefault();
         const off = Math.min(MAX, dy * 0.45) - 10;
@@ -266,7 +269,7 @@
       const end = async () => {
         if (!pulling) return;
         pulling = false;
-        if (dy < THRESH) { hide(); return; }
+        if (dy < THRESH || Math.abs(dx) * 1.6 > dy) { hide(); return; }
         ind.style.transition = 'transform .2s';
         ind.classList.add('busy'); show(MAX - 10);
         txt.textContent = 'Проверяю…';
