@@ -33,12 +33,12 @@ function parseSlashlibStatus(raw) {
   if (s.includes('заверш')) return 'completed';
   if (s.includes('онгоинг') || s.includes('выходит') || s.includes('продолжает') || s.includes('ongoing')) return 'ongoing';
   if (s.includes('анонс') || s.includes('скоро')) return 'announced';
-  if (s.includes('приостанов') || s.includes('заморож')) return 'paused';
+  if (s.includes('приостанов') || s.includes('заморож')) return 'ongoing'; // приостановлен = онгоинг
   // Фолбэк по id справочника LibAPI
   if (id === 1) return 'ongoing';
   if (id === 2) return 'completed';
   if (id === 3) return 'announced';
-  if (id === 4) return 'paused';
+  if (id === 4) return 'ongoing'; // приостановлен = онгоинг
   return '';
 }
 
