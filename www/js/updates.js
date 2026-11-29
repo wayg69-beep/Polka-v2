@@ -71,11 +71,21 @@
         if (!token) throw new Error('нет токена SlashLib');
         const slug = (String(it.link || it.sourceUrl).match(/\/manga\/([^/?#]+)/) || [])[1];
         if (!slug) throw new Error('нет slug в ссылке');
-        const r = await nativeFetch(`https://hapi.hentaicdn.org/api/manga/${slug}`, {
-          Authorization: 'Bearer ' + token, Accept: 'application/json', 'Site-Id': '2',
-        });
-        if (!r.ok) throw new Error('SlashLib HTTP ' + r.status);
-        const j = await r.json();
+        // Тот же запрос, что делает кнопка «обновить» (она работает): обычный fetch + fields.
+        // Если не вышло — запасной вариант через нативный HTTP с Origin/Referer SlashLib.
+        const fields = ['eng_name', 'summary', 'releaseDate'];
+        const apiUrl = `https://hapi.hentaicdn.org/api/manga/${slug}?` + fields.map((f, i) => `fields[${i}]=${f}`).join('&');
+        const hdr = { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Site-Id': '2' };
+        let j = null, lastErr = '';
+        try {
+          const r = await fetch(apiUrl, { headers: hdr });
+          if (r.ok) j = await r.json(); else lastErr = 'fetch HTTP ' + r.status;
+        } catch (e) { lastErr = 'fetch: ' + (e && e.message); }
+        if (!j) {
+          const r2 = await nativeFetch(apiUrl, Object.assign({ Origin: 'https://v2.shlib.life', Referer: 'https://v2.shlib.life/' }, hdr));
+          if (!r2.ok) throw new Error('SlashLib HTTP ' + r2.status + ' (' + lastErr + ')');
+          j = await r2.json();
+        }
         if (j && j.data) out.status = parseSlashlibStatus(j.data.status) || null;
         if (isComic) {
           const cnt = await fetchSlashlibChapterCount(slug, token);
