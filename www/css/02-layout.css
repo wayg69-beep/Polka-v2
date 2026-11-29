@@ -236,7 +236,7 @@ display:grid; place-items:center
 /* ============ МОБИЛЬНЫЙ ЛЕЙАУТ ============ */
 .bottom-nav{ display:none; }
 .cat-filters-mobile{ display:none; }
-  .mobile-actions{ display:none; }
+  .mobile-actions{ display:block; }
   /* Сдвигаем иконку музыки влево в сайдбаре */
 .nav-item[data-c="music"] .nav-icon svg {
   transform: translateX(-1.5px); 

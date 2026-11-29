@@ -509,17 +509,17 @@ body.sections-mode .grid{
 .meta{padding:7px 10px 8px}
 .title{
   font-weight:600;
-  font-size:14px;
+  font-size:15px;
   line-height:1.35;
-  min-height:38px;
-  max-height:38px;
+  min-height:21px;
+  max-height:21px;
   display:flex;
   align-items:center;
   overflow:hidden;
 }
 .title > .t-clamp{
   display:-webkit-box;
-  -webkit-line-clamp:2;
+  -webkit-line-clamp:1;
   -webkit-box-orient:vertical;
   overflow:hidden;
   width:100%;

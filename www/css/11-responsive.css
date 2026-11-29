@@ -87,10 +87,10 @@ header{
 .card .cover{ aspect-ratio:2/2.7; }
 .card .meta{ padding:5px 8px 6px; }
 .card .title{
-  font-size:11.5px;
+  font-size:12.5px;
   line-height:1.25;
-  min-height:30px;
-  max-height:30px;
+  min-height:17px;
+  max-height:17px;
 }
 .card .sub{
   font-size:10px;
@@ -234,7 +234,7 @@ header{ padding:calc((env(safe-area-inset-top, 0px) + 6px) * 0.66 + 5px) 10px 6p
   .grid.sections-mode{ display:block; }
   .section-scroll .card{ flex:0 0 112px; }
   .section-scroll .card.music-card{ flex:0 0 122px; }
-  .card .title{ font-size:12px; }
+  .card .title{ font-size:13px; }
   .card .sub{ font-size:10.5px; }
 
   /* ===== FAB + Emergency: над панелью, компактнее ===== */
