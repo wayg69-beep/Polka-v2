@@ -3346,6 +3346,64 @@ _setPageSrc(wrap, img, blobUrl) {
   else img.addEventListener("load", fix, { once: true });
 },
   
+  // Показ/скрытие интерфейса по положению ленты. Устойчиво к «шуму» вёрстки:
+  // у Comizy высота кадра при загрузке меняется, читалка сама сдвигает скролл, а смена
+  // системных панелей меняет высоту экрана. Это не должно дёргать интерфейс, поэтому:
+  //  • после смены состояния 700 мс обратно не переключаем;
+  //  • сдвиг скролла самой читалкой не считается движением пальца;
+  //  • скрываем, только когда человек уходит ОТ края (у низа — вверх, у верха — вниз).
+  // Подавленное событие не теряется: проверка переназначается на конец окна подавления.
+  _evalUiVisibility() {
+    const wrap = document.getElementById("readerPages");
+    const modal = document.getElementById("readerModal");
+    if (!wrap || !modal || !modal.classList.contains("on")) return;
+    if (this._restoring || !this._pagesList.length) return;
+
+    const now = Date.now();
+    const lockLeft = (this._uiLockUntil || 0) - now;
+    const selfLeft = 150 - (now - (this._progScrollAt || 0));
+    const wait = Math.max(lockLeft, selfLeft);
+    if (wait > 0) {
+      clearTimeout(this._uiRecheckT);
+      this._uiRecheckT = setTimeout(() => this._evalUiVisibility(), wait + 30);
+      return;
+    }
+
+    const st = wrap.scrollTop;
+    const stMax = wrap.scrollHeight - wrap.clientHeight;
+    const SHOW_EDGE = 80;
+    const HIDE_EDGE = 200;
+    const atTopShow = st <= SHOW_EDGE;
+    const atTopHide = st > HIDE_EDGE && this._scrollDir === "down";
+    const atBottomShow = st >= stMax - SHOW_EDGE;
+    const atBottomHide = st < stMax - HIDE_EDGE && this._scrollDir === "up";
+    const isButtonMode = this._settings.nextChapter === "button";
+    const atStartManga = !this._prevChapter;
+    const atEndManga = !this._nextChapter;
+    const isUserScroll = now - (this._userScrolledAt || 0) <= 500;
+
+    const inShowZone =
+      (isButtonMode && (atTopShow || atBottomShow)) ||
+      (atStartManga && atTopShow) ||
+      (atEndManga && atBottomShow);
+    const inHideZone =
+      (isButtonMode && (atTopHide || atBottomHide)) ||
+      (atStartManga && atTopHide) ||
+      (atEndManga && atBottomHide);
+
+    const uiHidden = modal.classList.contains("ui-hidden");
+    if (uiHidden && inShowZone) {
+      modal.classList.remove("ui-hidden");
+      this._syncStatusBar();
+      this._lastAutoShowAt = now;
+      this._uiLockUntil = now + 700;
+    } else if (!uiHidden && inHideZone && isUserScroll) {
+      modal.classList.add("ui-hidden");
+      this._syncStatusBar();
+      this._uiLockUntil = now + 700;
+    }
+  },
+
   bindGestures() {
     const wrap = document.getElementById("readerPages");
     const stage = document.getElementById("readerStage");
@@ -3362,64 +3420,12 @@ _setPageSrc(wrap, img, blobUrl) {
         this._lastScrollTop = curST;
       }
 
-      // ── UI: гистерезис показа/скрытия ──
-      // Устойчиво к «шуму» вёрстки: у Comizy реальная высота кадра часто не совпадает с заглушкой,
-      // при догрузке читалка сама сдвигает скролл, меняется высота ленты, а при показе/скрытии
-      // системных панелей меняется и высота экрана. Раньше всё это принималось за движение пальца
-      // и интерфейс «дёргался». Поэтому:
-      //  • скролл, вызванный самой читалкой (компенсация высоты), игнорируем;
-      //  • после смены состояния 700 мс не переключаем обратно;
-      //  • скрываем, только когда человек реально уходит ОТ края (у низа — вверх, у верха — вниз).
-      {
-        const nowU = Date.now();
-        const showUI = () => {
-          if (modal.classList.contains("ui-hidden")) {
-            modal.classList.remove("ui-hidden");
-            this._syncStatusBar();
-            this._lastAutoShowAt = nowU;
-            this._uiLockUntil = nowU + 700;
-          }
-        };
-        const hideUI = () => {
-          if (!modal.classList.contains("ui-hidden")) {
-            modal.classList.add("ui-hidden");
-            this._syncStatusBar();
-            this._uiLockUntil = nowU + 700;
-          }
-        };
-
-        const locked = nowU < (this._uiLockUntil || 0);
-        const selfScroll = nowU - (this._progScrollAt || 0) < 150;
-
-        if (!locked && !selfScroll) {
-          const st = wrap.scrollTop;
-          const stMax = wrap.scrollHeight - wrap.clientHeight;
-          const SHOW_EDGE = 80;
-          const HIDE_EDGE = 200;
-          const atTopShow = st <= SHOW_EDGE;
-          const atTopHide = st > HIDE_EDGE && this._scrollDir === "down";
-          const atBottomShow = st >= stMax - SHOW_EDGE;
-          const atBottomHide =
-            st < stMax - HIDE_EDGE && this._scrollDir === "up";
-          const isButtonMode = this._settings.nextChapter === "button";
-          const atStartManga = !this._prevChapter;
-          const atEndManga = !this._nextChapter;
-          const isUserScroll = nowU - (this._userScrolledAt || 0) <= 500;
-
-          const inShowZone =
-            (isButtonMode && (atTopShow || atBottomShow)) ||
-            (atStartManga && atTopShow) ||
-            (atEndManga && atBottomShow);
-          const inHideZone =
-            (isButtonMode && (atTopHide || atBottomHide)) ||
-            (atStartManga && atTopHide) ||
-            (atEndManga && atBottomHide);
-
-          const uiHidden = modal.classList.contains("ui-hidden");
-          if (uiHidden && inShowZone) showUI();
-          else if (!uiHidden && inHideZone && isUserScroll) hideUI();
-        }
-      }
+      // ── UI: показ/скрытие по положению ленты ──
+      // Проверяем на каждом событии И ещё раз, когда лента остановилась — чтобы «удар об низ»
+      // не пропадал, даже если само событие попало в окно подавления (см. _evalUiVisibility).
+      this._evalUiVisibility();
+      clearTimeout(this._uiSettleT);
+      this._uiSettleT = setTimeout(() => this._evalUiVisibility(), 180);
 
       // ── Текущий фрейм ──
       const imgs = wrap.querySelectorAll("img");
