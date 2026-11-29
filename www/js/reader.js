@@ -334,7 +334,7 @@ const SlashLibReader = {
     let startIdx = -1,
       endIdx = -1;
     for (let i = 0; i < this._pagesList.length; i++) {
-      if (this._pagesList[i].chapterId === chapterId) {
+      if (String(this._pagesList[i].chapterId) === String(chapterId)) {
         if (startIdx === -1) startIdx = i;
         endIdx = i;
       }
@@ -1536,14 +1536,14 @@ const SlashLibReader = {
     const bounds = this.getCurrentChapterBounds();
     if (!bounds) return;
     const list = this._chaptersList || [];
-    const chap = list.find((c) => c.id === bounds.chapterId);
+    const chap = list.find((c) => String(c.id) === String(bounds.chapterId));
     if (!chap) {
       toast("Глава не найдена в списке", "warn");
       return;
     }
 
     const sorted = list.slice().sort((a, b) => this._chapCmp(a, b));
-    const idx = sorted.findIndex((c) => c.id === chap.id);
+    const idx = sorted.findIndex((c) => String(c.id) === String(chap.id));
     const target = sorted[idx + 1] || sorted[idx - 1] || null;
     const fullSlug = this._fullSlug;
 
@@ -1919,7 +1919,7 @@ const SlashLibReader = {
       const sorted = chapters.slice().sort((a, b) => this._chapCmp(a, b));
       list.innerHTML = sorted
         .map((c) => {
-          const isCurrent = c.id === currentId;
+          const isCurrent = String(c.id) === String(currentId);
           return (
             '<button type="button" class="rc-item' +
             (isCurrent ? " current" : "") +
@@ -2026,6 +2026,16 @@ const SlashLibReader = {
       this._fullSlug = fullSlug;
       this._shortSlug = fullSlug.split("--").pop();
       this._chaptersList = chaptersList || [];
+      // id главы в страницах должен совпадать с id в списке глав (иначе в модалке «Главы» ничего
+      // не выделено и дальше не листается). Берём id из списка: по id, а если нет — по тому/номеру.
+      {
+        const L = this._chaptersList;
+        const ent =
+          L.find((c) => String(c.id) === String(chapterId)) ||
+          L.find((c) => String(c.volume) === String(volume) && String(c.number) === String(number));
+        if (ent) chapterId = ent.id;
+        else console.error("[reader] глава не найдена в списке при открытии:", { chapterId, volume, number, всего: L.length });
+      }
       this._itemId = itemId || this._itemId || null;
       this._blobUrls = {};
 
@@ -2508,7 +2518,7 @@ const SlashLibReader = {
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
     list.innerHTML = sorted
       .map((c) => {
-        const isCurrent = c.id === currentId;
+        const isCurrent = String(c.id) === String(currentId);
         const isHidden = this._isComizyChapterHidden(this._fullSlug, c.id);
         const eyeClass = isHidden ? "rcc-eye hidden" : "rcc-eye";
         const eyeIcon = isHidden ? eyeClosedSVG : eyeOpenSVG;
@@ -3110,8 +3120,15 @@ const SlashLibReader = {
       return;
     }
 
+    if (!this._chapMissWarned || this._chapMissWarned !== String(bounds.chapterId)) {
+      const inList = (this._chaptersList || []).some((c) => String(c.id) === String(bounds.chapterId));
+      if (!inList) {
+        this._chapMissWarned = String(bounds.chapterId);
+        console.error("[reader] текущая глава не найдена в списке глав:", { chapterId: bounds.chapterId, number: bounds.number, volume: bounds.volume, idx: this._currentIndex, pages: this._pagesList.length, chapters: (this._chaptersList || []).length });
+      }
+    }
     const _chObj = (this._chaptersList || []).find(
-      (c) => c.id === bounds.chapterId,
+      (c) => String(c.id) === String(bounds.chapterId),
     );
     const chapLabel =
       _chObj && _chObj.textual
@@ -3521,6 +3538,11 @@ _setPageSrc(wrap, img, blobUrl) {
       }
 
       if (!found) idx = this._currentIndex;
+      // Страниц в ленте больше, чем в списке — рассинхрон; не теряем главу, прижимаем к концу списка
+      if (idx >= this._pagesList.length) {
+        console.error("[reader] рассинхрон ленты и списка страниц:", { imgs: imgs.length, pages: this._pagesList.length, idx });
+        idx = this._pagesList.length - 1;
+      }
 
       if (idx !== this._currentIndex) {
         this._currentIndex = idx;
@@ -3869,8 +3891,9 @@ _setPageSrc(wrap, img, blobUrl) {
     this._autoLoading = true;
     try {
       const token = localStorage.getItem("slashlib_token");
+      const nextCh = this._nextChapter; // id берём из списка глав, а не из ответа
       const chapRes = await nativeFetch(
-        `https://api.cdnlibs.org/api/manga/${this._fullSlug}/chapter?volume=${this._nextChapter.volume}&number=${this._nextChapter.number}`,
+        `https://api.cdnlibs.org/api/manga/${this._fullSlug}/chapter?volume=${nextCh.volume}&number=${nextCh.number}`,
         {
           Authorization: "Bearer " + token,
           "Site-Id": "2",
@@ -3914,7 +3937,7 @@ _setPageSrc(wrap, img, blobUrl) {
           url: page.url || "",
           width: page.width || 0,
           height: page.height || 0,
-          chapterId: chapData.id,
+          chapterId: nextCh.id,
           volume: chapData.volume,
           number: chapData.number,
         });
@@ -3923,7 +3946,7 @@ _setPageSrc(wrap, img, blobUrl) {
       // Пересчитать индексы у всех img
       this._reindexReaderImgs();
 
-      const currIdx = this._chaptersList.findIndex((c) => c.id === chapData.id);
+      const currIdx = this._chaptersList.findIndex((c) => String(c.id) === String(nextCh.id));
       this._nextChapter =
         currIdx !== -1 && currIdx < this._chaptersList.length - 1
           ? this._chaptersList[currIdx + 1]
@@ -3966,7 +3989,7 @@ _setPageSrc(wrap, img, blobUrl) {
         return;
       }
     }
-    if (this._pagesList[0].chapterId !== bounds.chapterId) return;
+    if (String(this._pagesList[0].chapterId) !== String(bounds.chapterId)) return;
 
     const remaining = this._currentIndex - bounds.startIdx;
     if (remaining > 2) return;
@@ -4099,8 +4122,9 @@ _setPageSrc(wrap, img, blobUrl) {
     this._prevLoading = true;
     try {
       const token = localStorage.getItem("slashlib_token");
+      const prevCh = this._prevChapter;
       const chapRes = await nativeFetch(
-        `https://api.cdnlibs.org/api/manga/${this._fullSlug}/chapter?volume=${this._prevChapter.volume}&number=${this._prevChapter.number}`,
+        `https://api.cdnlibs.org/api/manga/${this._fullSlug}/chapter?volume=${prevCh.volume}&number=${prevCh.number}`,
         {
           Authorization: "Bearer " + token,
           "Site-Id": "2",
@@ -4128,7 +4152,7 @@ _setPageSrc(wrap, img, blobUrl) {
       if (!filteredPages.length) {
         // Глава целиком из дисклеймеров — идём к предыдущей
         const ci = this._chaptersList.findIndex(
-          (c) => String(c.id) === String(chapData.id),
+          (c) => String(c.id) === String(prevCh.id),
         );
         this._prevChapter = ci > 0 ? this._chaptersList[ci - 1] : null;
         this.updateChapterNav();
@@ -4169,7 +4193,7 @@ _setPageSrc(wrap, img, blobUrl) {
           url: filteredPages[i].url || "",
           width: filteredPages[i].width || 0,
           height: filteredPages[i].height || 0,
-          chapterId: chapData.id,
+          chapterId: prevCh.id,
           volume: chapData.volume,
           number: chapData.number,
         });
@@ -4192,7 +4216,7 @@ _setPageSrc(wrap, img, blobUrl) {
       }
 
       const currIdx = this._chaptersList.findIndex(
-        (c) => String(c.id) === String(chapData.id),
+        (c) => String(c.id) === String(prevCh.id),
       );
       this._prevChapter = currIdx > 0 ? this._chaptersList[currIdx - 1] : null;
       this.updateReaderTitle();
