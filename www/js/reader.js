@@ -1235,6 +1235,18 @@ const SlashLibReader = {
     if (typeof render === "function") render();
   },
 
+  // «Прочитано» — только если читатель действительно дочитал ПОСЛЕДНЮЮ главу списка.
+  // Раньше хватало «_nextChapter пуст», а он бывает пуст и посреди манги (id не нашёлся в списке,
+  // список не догрузился, прыжок скролла при подгрузке) — и статус ставился на 4-й главе из 67.
+  _isReallyLastChapter(chapterId) {
+    const list = this._chaptersList || [];
+    if (!list.length) return false;
+    const i = list.findIndex((c) => String(c.id) === String(chapterId));
+    if (i < 0) return false;                 // главу не нашли в списке — не угадываем
+    if (this._findChapterAfter(chapterId)) return false; // дальше есть глава
+    return true;
+  },
+
   _checkEndOfManga() {
     if (!this._itemId) return;
     const it = items.find((x) => x.id === this._itemId);
@@ -1247,14 +1259,33 @@ const SlashLibReader = {
 
     const bounds = this.getCurrentChapterBounds();
     if (!bounds) return;
-    if (this._currentIndex !== bounds.endIdx) return;
+    if (this._currentIndex !== bounds.endIdx) { clearTimeout(this._endTimer); return; }
     if (this._nextChapter) return;
+    if (!this._isReallyLastChapter(bounds.chapterId)) return;
+    // Список глав подозрительно короткий по сравнению с известным числом глав — не доверяем
+    const known = parseInt(it.pages, 10);
+    if (isFinite(known) && known > 0 && this._chaptersList.length < known * 0.5) {
+      console.warn("[reader] «Прочитано» не ставлю: в списке", this._chaptersList.length, "глав из", known);
+      return;
+    }
 
-    it.status = "done";
-    it.updatedAt = Date.now();
-    save();
-    toast("Статус: Прочитано", "success");
-    if (typeof render === "function") render();
+    // Нужно задержаться на последней странице (не случайный скачок скролла)
+    clearTimeout(this._endTimer);
+    const mySession = this._sessionId;
+    const chapId = bounds.chapterId;
+    this._endTimer = setTimeout(() => {
+      if (this._sessionId !== mySession) return;
+      const b2 = this.getCurrentChapterBounds();
+      if (!b2 || b2.chapterId !== chapId || this._currentIndex !== b2.endIdx) return;
+      if (this._nextChapter || !this._isReallyLastChapter(chapId)) return;
+      const it2 = items.find((x) => x.id === this._itemId);
+      if (!it2 || it2.status === "done" || it2.status === "dropped") return;
+      it2.status = "done";
+      it2.updatedAt = Date.now();
+      save();
+      toast("Статус: Прочитано", "success");
+      if (typeof render === "function") render();
+    }, 1500);
   },
 
   _bindProgressBar() {
