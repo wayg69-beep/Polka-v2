@@ -28,8 +28,10 @@
     hasUnread() { try { return localStorage.getItem(UNREAD_KEY) === '1'; } catch (e) { return false; } },
     setUnread(v) { try { localStorage.setItem(UNREAD_KEY, v ? '1' : '0'); } catch (e) {} this.paintBell(); },
     paintBell() {
-      const b = document.getElementById('btnNotifs');
-      if (b) b.classList.toggle('has-dot', this.hasUnread());
+      ['btnNotifs', 'btnNotifsTop'].forEach((id) => {
+        const b = document.getElementById(id);
+        if (b) b.classList.toggle('has-dot', this.hasUnread());
+      });
     },
 
     add(it, events) {
@@ -288,8 +290,10 @@
     init() {
       this.load();
       this.paintBell();
-      const bell = document.getElementById('btnNotifs');
-      if (bell) bell.onclick = () => this.openModal();
+      ['btnNotifs', 'btnNotifsTop'].forEach((id) => {
+        const bell = document.getElementById(id);
+        if (bell) bell.onclick = () => this.openModal();
+      });
       document.getElementById('notifClearBtn').onclick = () => { this.notifs = []; this.persist(); this.renderList(); };
       document.getElementById('notifCloseBtn').onclick = () => this.closeModal();
       document.getElementById('notifModal').onclick = (e) => { if (e.target.id === 'notifModal') this.closeModal(); };

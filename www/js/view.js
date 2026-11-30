@@ -414,6 +414,7 @@ const showReadBtn = hasSlashlib || hasComizy;
   
     const CACHE_MARK = `<span class="cache-mark" title="В кэше" hidden><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 11 12 16 17 11"/><path d="M5 20h14"/></svg></span>`;
     panel.innerHTML = `
+<button type="button" class="view-back-btn" id="viewBack" aria-label="Назад"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
     <div class="view-body">
       <div class="view-header">
         <div class="${viewLeftClass}">
@@ -1194,6 +1195,7 @@ tagsExpandBtn.onclick = (e) => {
   document.getElementById('viewModal').classList.remove('on');
 };
 panel.querySelector('#viewClose').onclick = close;
+panel.querySelector('#viewBack').onclick = close;
 
 (function setupSeasonNav(){
   const navL = document.getElementById('viewNavLeft');
@@ -1435,7 +1437,19 @@ panel.querySelector('#viewEdit').onclick = () => {
   document.getElementById('viewModal').classList.remove('on');
   openForm(id);
 };
-  document.getElementById('viewModal').classList.add('on');
+  {
+    // Мобильный: карточка — окно внутри тела Полки (между шапкой и нижней панелью), а не поверх всего
+    const vm = document.getElementById('viewModal');
+    if (window.matchMedia('(max-width: 700px)').matches) {
+      const hd = document.querySelector('header');
+      const bn = document.querySelector('.bottom-nav');
+      vm.style.top = (hd ? Math.ceil(hd.getBoundingClientRect().bottom) : 0) + 'px';
+      vm.style.bottom = (bn ? bn.offsetHeight : 0) + 'px';
+    } else {
+      vm.style.top = ''; vm.style.bottom = '';
+    }
+    vm.classList.add('on');
+  }
 }
 document.getElementById('coverViewModal').onclick = () => {
   const m = document.getElementById('coverViewModal');
@@ -1467,3 +1481,14 @@ document.getElementById('viewModal').onclick = e => {
   if(stage) stage.querySelectorAll('.clone').forEach(c => c.remove());
   _sliding = false;
 };
+
+// Мобильный: переход по нижней панели закрывает окно карточки
+document.querySelectorAll('.bottom-nav-item').forEach((b) => {
+  b.addEventListener('click', () => {
+    const vm = document.getElementById('viewModal');
+    if (vm && vm.classList.contains('on')) {
+      const c = document.getElementById('viewClose');
+      if (c) c.click();
+    }
+  });
+});

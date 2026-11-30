@@ -1391,15 +1391,15 @@ const SlashLibReader = {
   _getSideVw() {
     try {
       const v = parseFloat(localStorage.getItem("polka_reader_side_vw"));
-      if (isFinite(v) && v >= 8 && v <= 36) return v;
+      if (isFinite(v) && v >= 8 && v <= 44) return v;
     } catch (e) {}
     return 22;
   },
 
   _applySideVw(vw) {
-    const clamped = Math.max(8, Math.min(36, vw));
+    const clamped = Math.max(8, Math.min(44, vw));
     // Слайдер показывает ширину ФРЕЙМА. В CSS уходит ширина ПОЛЕЙ = 44 - слайдер.
-    // 22 слайдер → 22 поля (центр), 36 слайдер → 8 полей (фрейм широкий), 8 → 36 полей (фрейм узкий).
+    // 22 слайдер → 22 поля (центр), 44 слайдер → 0 полей (на всю ширину), 8 → 36 полей (фрейм узкий).
     const padVw = 44 - clamped;
 
     const wrap = document.getElementById("readerPages");
@@ -1440,7 +1440,7 @@ const SlashLibReader = {
     const slider = document.getElementById("rsPageWidth");
     const label = document.getElementById("rsPageWidthValue");
     if (slider) slider.value = String(clamped);
-    if (label) label.textContent = Math.round(clamped) + "%";
+    if (label) label.textContent = Math.round(100 - 2 * padVw) + "%"; // реальная ширина фрейма
 
     // 4. Форсировать reflow и восстановить позицию
     if (wrap && imgs.length) {
