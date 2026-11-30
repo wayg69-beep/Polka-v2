@@ -12,6 +12,7 @@
 
   const LS_KEY = 'polka_domains_v1';
   const RING = 10;
+  const SEQ_MAX = 100; // номер в кольце не растёт дальше: при превышении — перенумерация 1..N
   const UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36';
   const TMDB_POSTER = 'jSziioSwPVrOy9Yow3XhWIBDjq1.jpg';
 
@@ -137,10 +138,17 @@
   let DB = { v: 1, fields: {}, probe: JSON.parse(JSON.stringify(PROBE_SEED)) };
   let ALIASES = {};
 
+  // Перенумерация: самая несвежая = 1, самая свежая = N (порядок по текущему n сохраняется)
+  function renumber(f) {
+    f.rows.sort((a, b) => a.n - b.n);
+    f.rows.forEach((r, i) => { r.n = i + 1; });
+    f.seq = f.rows.length;
+  }
   function addRaw(key, host) {
     host = clean(host);
     if (!host || host.indexOf('.') < 0) return 0;
     const f = DB.fields[key] || (DB.fields[key] = { seq: 0, rows: [] });
+    if ((f.seq || 0) >= SEQ_MAX) renumber(f);
     f.seq = (f.seq || 0) + 1;
     const ex = f.rows.find(r => r.h === host);
     if (ex) { ex.n = f.seq; ex.t = now(); }
@@ -150,6 +158,13 @@
       f.rows[mi] = { n: f.seq, h: host, t: now() };
     } else f.rows.push({ n: f.seq, h: host, t: now() });
     return f.seq;
+  }
+  // Номер для облака: растущий (секунды) и всегда свежее предыдущего — не зависит от локальной нумерации
+  function serverSeq(key, tMs) {
+    const f = DB.fields[key] || (DB.fields[key] = { seq: 0, rows: [] });
+    const s = Math.max(Math.floor((tMs || now()) / 1000), (f.cs || 0) + 1);
+    f.cs = s;
+    return s;
   }
   function buildAliases() {
     const m = {};
@@ -167,6 +182,7 @@
       if (raw) { const p = JSON.parse(raw); if (p && p.fields) DB = p; }
     } catch (e) {}
     DB.probe = Object.assign({}, PROBE_SEED, DB.probe || {});
+    Object.keys(DB.fields).forEach(k => { const f = DB.fields[k]; if (f && Array.isArray(f.rows) && (f.seq || 0) > SEQ_MAX) renumber(f); });
     FIELDS.forEach(f => {
       if (!DB.fields[f.key]) {
         DB.fields[f.key] = { seq: 0, rows: [] };
@@ -181,10 +197,11 @@
   const current = key => all(key)[0] || clean((BY_KEY[key] || {}).seed && BY_KEY[key].seed[0]) || '';
   function add(key, host) {
     const n = addRaw(key, host);
+    const sq = serverSeq(key);
     save();
     // Push в Supabase, если админ
     if (DomainsCloud._isAdmin()) {
-      DomainsCloud.pushOne(key, host, n);
+      DomainsCloud.pushOne(key, clean(host), sq);
     }
     return n;
   }
@@ -524,10 +541,13 @@
       } catch (e) {}
     }
     if (t) {
-      const j = await jfetch('https://' + current('slashlib.api') + '/api/user', CTX().sl);
-      const u = j && j.data && (Array.isArray(j.data) ? j.data[0] : j.data);
+      // Текущий пользователь — /api/auth/me. Раньше брали /api/user: это СПИСОК пользователей,
+      // и data[0] был чужим ником (отсюда «Ssss346» и чужие почты).
+      const j = await jfetch('https://' + current('slashlib.api') + '/api/auth/me', CTX().sl);
+      const u = j && j.data && !Array.isArray(j.data) ? j.data : null;
       if (u && u.username) { out.username = String(u.username); out.guest = false; }
-      else out.guest = true;
+      else if (u) out.guest = !u.id; // ответ есть, но имени нет: аккаунт не определён / гость
+      else out.guest = null;          // ответа нет — неизвестно, ничего не выдумываем
     }
     return out;
   }
@@ -577,13 +597,21 @@
           groups[row.field_key].push(row);
         });
 
+        // Идём от самой НЕсвежей к самой свежей: свежая получает наибольший номер и берётся первой.
+        // Если порядок в облаке и локально уже совпадает — ничего не меняем (номера не растут при каждом pull).
         let added = 0;
         for (const key in groups) {
-          const rows = groups[key].sort((a, b) => b.seq - a.seq);
+          const rows = groups[key].sort((a, b) => a.seq - b.seq).slice(-RING); // только RING самых свежих
+          const cloudHosts = rows.map(r => clean(r.host)).filter(Boolean);
+          const localTop = all(key).slice(0, RING).reverse();
+          const same = cloudHosts.length === localTop.length && cloudHosts.every((h, i) => h === localTop[i]);
+          if (same) continue;
           rows.forEach(row => {
             const n = addRaw(key, row.host);
             if (n > 0) added++;
           });
+          const f = DB.fields[key];
+          if (f) { f.cs = Math.max(f.cs || 0, rows.length ? rows[rows.length - 1].seq : 0); }
         }
         if (added > 0) save();
         this.LAST_PULL = Date.now();
@@ -624,9 +652,9 @@
       if (!sb) return { ok: false, note: 'Supabase недоступен' };
       let pushed = 0, errors = 0;
       for (const key in DB.fields) {
-        const rows = DB.fields[key].rows || [];
+        const rows = (DB.fields[key].rows || []).slice().sort((a, b) => a.n - b.n);
         for (const row of rows) {
-          const ok = await this.pushOne(key, row.h, row.n);
+          const ok = await this.pushOne(key, row.h, serverSeq(key, row.t));
           if (ok) pushed++;
           else errors++;
           await sleep(50);
