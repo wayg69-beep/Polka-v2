@@ -547,7 +547,7 @@ animation:none !important;
 }
 .card-status-line {
   filter: none !important;
-  box-shadow: 0 0 4px currentColor !important;
+  box-shadow: none !important;   /* раньше currentColor давал белую тень */
 }
 .rate {
   box-shadow: none !important;
@@ -638,7 +638,7 @@ header{ padding:calc((env(safe-area-inset-top, 0px) + 5px) * 0.66 + 5px) 8px 5px
 .iconbtn .bell-wrap{ display:flex; align-items:center; justify-content:center; width:100%; height:100%; }
 .iconbtn .bell-wrap svg{ display:block; }
 .iconbtn .bell-wrap .bell-dot{ top:7px; right:7px; }
-.reader-head-bar.narrow{ padding-bottom:28px; }
+.reader-head-bar.narrow{ padding-bottom:20px; padding-top:12px; }
 .reader-head-bar.narrow .reader-head-inner{ min-height:34px; justify-content:center; }
 .reader-head-bar.narrow .reader-head-info{
   transform:none; min-height:34px; align-items:center;
