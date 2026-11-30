@@ -107,6 +107,16 @@
   function applyVisibility() {
     const b = ensureBtn();
     if (b) b.style.display = enabled() ? "" : "none";
+    // то же — в настройках (на мобильном сайдбара нет)
+    const mb = document.getElementById("mDev");
+    if (mb) {
+      mb.style.display = enabled() ? "" : "none";
+      mb.onclick = () => {
+        const cs = document.getElementById("catSettingsModal");
+        if (cs) cs.classList.remove("on");
+        setTimeout(() => open(), 100);
+      };
+    }
   }
   function toggle() {
     const on = !enabled();
