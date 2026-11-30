@@ -381,12 +381,13 @@ jobs:
                   public void run() { KeepAliveService.stop(MainActivity.this); }
               };
 
-              // Сворачивание: на пару минут включаем службу, чтобы Android не резал сеть
+              // Сворачивание: ничего не запускаем — службу включает JS, если в фоне есть живые запросы
               @Override
               public void onPause() {
                   super.onPause();
                   uiHandler.removeCallbacks(stopKeepAlive);
-                  if (KeepAlivePlugin.enabled(this)) KeepAliveService.start(this, KeepAliveService.DEFAULT_MS);
+                  // Служба НЕ стартует сама: иначе после каждого сворачивания висит уведомление «синхронизация».
+                  // Её запускает JS (BgKeepAlive.hold) только когда в фоне есть незавершённые запросы.
               }
 
               // Возврат: служба не нужна, гасим (с небольшой задержкой — чтобы не гасить её раньше запуска)
