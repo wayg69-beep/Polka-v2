@@ -647,3 +647,9 @@ header{ padding:calc((env(safe-area-inset-top, 0px) + 5px) * 0.66 + 5px) 8px 5px
 .reader-head-bar.narrow .reader-close-btn{
   top:50%; right:0; transform:translateY(-50%); width:34px; height:34px;
 }
+
+/* Подложка под полосу прогресса: окно карточки на мобильном продолжает фон шапки без щели */
+@media (max-width: 700px){
+  #viewModal{ border-top:2px solid var(--bg); box-sizing:border-box; }
+  #viewModal .view-modal-panel{ border-top:0; }
+}
