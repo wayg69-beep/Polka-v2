@@ -759,6 +759,9 @@ const SlashLibReader = {
   _handleDoubleTap(clientX, clientY) {
     const currentZoom = this._zoom || 1;
     const targetZoom = currentZoom < 1.5 ? 2 : 1;
+    // На время зума не подгружаем главы и не «чиним» позицию
+    this._zoomBusyUntil = Date.now() + 280 + 400;
+    this._userScrolledAt = Date.now();
     this._animateZoomTo(targetZoom, clientX, clientY, 280);
   },
 
@@ -3689,7 +3692,9 @@ _setPageSrc(wrap, img, blobUrl) {
 
       // Форс-скролл к низу — только если последнее движение было ВНИЗ.
       // Иначе при отъезжании вверх от низа пользователя вытянет обратно
-      if (this._scrollDir === "down") {
+      // Только если был настоящий жест-перетаскивание: при тапе / двойном тапе это
+      // «улистывало» вниз (scrollDir оставался «down» от прошлого скролла).
+      if (dragging && this._scrollDir === "down" && (this._zoom || 1) < 1.05) {
         const mx = wrap.scrollHeight - wrap.clientHeight;
         const dist = mx - wrap.scrollTop;
         if (dist > 0 && dist < 350) wrap.scrollTop = mx;
@@ -3768,6 +3773,7 @@ _setPageSrc(wrap, img, blobUrl) {
   },
 
   async checkAutoLoad() {
+    if (Date.now() < (this._zoomBusyUntil || 0)) return;
     if (this._isSettling()) return;
     if (this._settings.nextChapter !== "auto") return;
     if (!this._nextChapter) return;
@@ -3971,6 +3977,7 @@ _setPageSrc(wrap, img, blobUrl) {
   },
 
   async checkPrevLoad() {
+    if (Date.now() < (this._zoomBusyUntil || 0)) return;
     if (this._isSettling()) return;
     if (!this._prevChapter) return;
     if (this._prevLoading) return;

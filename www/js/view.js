@@ -1443,7 +1443,8 @@ panel.querySelector('#viewEdit').onclick = () => {
     if (window.matchMedia('(max-width: 700px)').matches) {
       const hd = document.querySelector('header');
       const bn = document.querySelector('.bottom-nav');
-      vm.style.top = (hd ? Math.ceil(hd.getBoundingClientRect().bottom) : 0) + 'px';
+      // -2px: лёгкая подложка под нижнюю кромку шапки/полосу прогресса, чтобы между ними и карточкой не было щели
+      vm.style.top = (hd ? Math.max(0, Math.floor(hd.getBoundingClientRect().bottom) - 2) : 0) + 'px';
       vm.style.bottom = (bn ? bn.offsetHeight : 0) + 'px';
     } else {
       vm.style.top = ''; vm.style.bottom = '';
@@ -1482,13 +1483,27 @@ document.getElementById('viewModal').onclick = e => {
   _sliding = false;
 };
 
-// Мобильный: переход по нижней панели закрывает окно карточки
-document.querySelectorAll('.bottom-nav-item').forEach((b) => {
-  b.addEventListener('click', () => {
+// Мобильный: нижняя панель живёт поверх окна карточки. Листание панели или тап по вкладке
+// закрывает карточку (вкладку переключает обычный обработчик панели).
+(function () {
+  const nav = document.getElementById('bottomNav');
+  if (!nav) return;
+  const closeCard = () => {
     const vm = document.getElementById('viewModal');
     if (vm && vm.classList.contains('on')) {
       const c = document.getElementById('viewClose');
       if (c) c.click();
     }
-  });
-});
+  };
+  let sx = 0, sy = 0, moved = false;
+  nav.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; moved = false;
+  }, { passive: true });
+  nav.addEventListener('touchmove', (e) => {
+    if (moved) return;
+    const t = e.touches[0];
+    if (Math.abs(t.clientX - sx) > 10 || Math.abs(t.clientY - sy) > 10) { moved = true; closeCard(); }
+  }, { passive: true });
+  // capture: карточка закрывается до того, как вкладка перерисует список
+  nav.addEventListener('click', closeCard, true);
+})();

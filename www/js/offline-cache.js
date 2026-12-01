@@ -47,6 +47,7 @@
       async del(s, k) { await tx(s, 'readwrite', (o) => o.delete(k)); },
       async keys(s) { const db = await open(); return wrap(db.transaction(s).objectStore(s).getAllKeys()); },
       async all(s) { const db = await open(); return wrap(db.transaction(s).objectStore(s).getAll()); },
+      async clear(s) { await tx(s, 'readwrite', (o) => o.clear()); },
       async delByOwner(s, owner) {
         const db = await open();
         await new Promise((res, rej) => {
@@ -69,6 +70,7 @@
       async get(s, k) { return d[s].get(k); },
       async put(s, v) { d[s].set(v[keyOf(s)], v); },
       async del(s, k) { d[s].delete(k); },
+      async clear(s) { d[s].clear(); },
       async keys(s) { return [...d[s].keys()]; },
       async all(s) { return [...d[s].values()]; },
       async delByOwner(s, owner) { for (const [k, v] of [...d[s]]) if (v.owner === owner) d[s].delete(k); },
@@ -201,6 +203,51 @@
         if (typeof toast === 'function') toast('Не удалось удалить кэш: ' + (e && e.message), 'error');
       }
       this._emit();
+    },
+
+    /* ───────── общий кэш ───────── */
+    totals() {
+      let bytes = 0, mangas = 0, pages = 0;
+      this._meta.forEach((m) => { bytes += m.bytes || 0; pages += m.pages || 0; mangas++; });
+      return { bytes, mangas, pages };
+    },
+    async clearAll() {
+      await this.ready;
+      for (const j of this._jobs.values()) { if (j.running) { j.cancelled = true; await j.done; } }
+      try {
+        for (const s of ['kv', 'img', 'meta']) await this._store.clear(s);
+        this._urls.clear(); this._meta.clear(); this._jobs.clear();
+        console.log(LOG, 'весь кэш очищен');
+      } catch (e) {
+        console.error(LOG, 'ошибка очистки кэша:', e && e.message);
+        if (typeof toast === 'function') toast('Не удалось очистить кэш: ' + (e && e.message), 'error');
+      }
+      this._emit();
+    },
+    initSettingsUI() {
+      const info = document.getElementById('cacheTotalInfo');
+      const btn = document.getElementById('cacheClearAll');
+      if (!info || !btn) return;
+      const mb = (b) => (b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' ГБ' : (b / 1048576).toFixed(1) + ' МБ');
+      const paint = () => {
+        const t = this.totals();
+        info.textContent = t.mangas ? `Манг в кэше: ${t.mangas} · страниц: ${t.pages} · ${mb(t.bytes)}` : 'Кэш пуст';
+        btn.disabled = !t.mangas;
+      };
+      btn.onclick = async () => {
+        const t = this.totals();
+        if (!t.mangas) return;
+        if (!confirm(`Удалить весь кэш манг (${mb(t.bytes)})? Читать без интернета будет нельзя, пока не скачаешь заново.`)) return;
+        btn.disabled = true;
+        await this.clearAll();
+        paint();
+        if (typeof toast === 'function') toast('Кэш очищен', 'success');
+      };
+      this.ready.then(paint);
+      this.onChange(paint);
+      const m = document.getElementById('catSettingsModal');
+      if (m) new MutationObserver(paint).observe(m, { attributes: true, attributeFilter: ['class'] });
+      paint();
     },
 
     cancel(it, lang) {
@@ -495,6 +542,8 @@
   };
 
   OC._init();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => OC.initSettingsUI());
+  else setTimeout(() => OC.initSettingsUI(), 0);
   OC._memStore = memStore;
   window.OfflineCache = OC;
 })();
