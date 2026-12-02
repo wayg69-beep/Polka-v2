@@ -307,6 +307,58 @@ async function applyKinogoData(d){
     await autoSearchYTS(d.title_en, d.year, panel, draft);
   }
 }  
+
+/**
+ * Извлекает m3u8/dash ссылки из iframe плеера kinogo
+ * @param {string} kinogoUrl — URL страницы фильма на kinogo.pl
+ * @returns {Promise<{hls, dash, title}>}
+ */
+async function extractKinogoStreams(kinogoUrl) {
+  const pageRes = await nativeFetch(kinogoUrl);
+  if (!pageRes.ok) throw new Error('HTTP ' + pageRes.status);
+  const pageHtml = await pageRes.text();
+
+  const doc = new DOMParser().parseFromString(pageHtml, 'text/html');
+  const embedMeta = doc.querySelector('meta[itemprop="embedUrl"]');
+  let iframeUrl = embedMeta ? embedMeta.getAttribute('content') : '';
+  
+  if (!iframeUrl || !/datavex/i.test(iframeUrl)) {
+    const iframe = doc.querySelector('iframe[src*="datavex"]');
+    if (iframe) iframeUrl = iframe.getAttribute('src');
+  }
+  
+  if (!iframeUrl) throw new Error('Datavex iframe не найден');
+  if (iframeUrl.startsWith('//')) iframeUrl = 'https:' + iframeUrl;
+
+  const iframeRes = await nativeFetch(iframeUrl, null, null, 'https://kinogo.pl/');
+  if (!iframeRes.ok) throw new Error('iframe HTTP ' + iframeRes.status);
+  const iframeHtml = await iframeRes.text();
+
+  const playerMatch = iframeHtml.match(/makePlayer\s*\(\s*\{([\s\S]*?)\}\s*\)\s*;/);
+  if (!playerMatch) throw new Error('Блок makePlayer не найден');
+
+  const block = '{' + playerMatch[1] + '}';
+
+  const hls   = (block.match(/["']hls["']\s*:\s*["']([^"']+)["']/) || [])[1] || '';
+  const dash  = (block.match(/["']dash["']\s*:\s*["']([^"']+)["']/) || [])[1] || '';
+  const title = (block.match(/["']title["']\s*:\s*["']([^"']+)["']/) || [])[1] || '';
+
+  if (!hls && !dash) throw new Error('Ссылки на видео не найдены');
+
+  return { hls, dash, title };
+}
+
+/**
+ * Открывает видео во VLC через Android Intent
+ */
+function openInVlc(url, title) {
+  const intent = `intent:${url}#Intent;type=video/*;S.title=${encodeURIComponent(title || '')};package=org.videolan.vlc;end`;
+  const a = document.createElement('a');
+  a.href = intent;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
 // Обработчики кнопок
 document.getElementById('kinogoClose').onclick = closeKinogoModal;
 document.getElementById('kinogoModal').onclick = (e) => {
