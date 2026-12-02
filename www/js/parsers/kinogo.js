@@ -330,7 +330,15 @@ async function extractKinogoStreams(kinogoUrl) {
   if (!iframeUrl) throw new Error('Datavex iframe не найден');
   if (iframeUrl.startsWith('//')) iframeUrl = 'https:' + iframeUrl;
 
-  const iframeRes = await nativeFetch(iframeUrl, null, null, 'https://kinogo.pl/');
+  // Добавляем заголовки для обхода защиты 422
+  const iframeRes = await nativeFetch(iframeUrl, {
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 13; SM-T870) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
+    'Referer': 'https://kinogo.pl/',
+    'Origin': 'https://kinogo.pl'
+  });
+  
   if (!iframeRes.ok) throw new Error('iframe HTTP ' + iframeRes.status);
   const iframeHtml = await iframeRes.text();
 
