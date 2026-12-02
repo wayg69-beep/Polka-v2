@@ -867,10 +867,32 @@ setTimeout(() => SlashLibReader.init(), 100);
   
 // Обработчик для кнопок ссылок (озвучка, оригинал, экстры)
 panel.querySelectorAll('.view-link-btn[data-href]').forEach(btn => {
-  btn.onclick = (e) => {
-    e.stopPropagation();
-    const href = btn.dataset.href;
+  let _touchTimer = null;
+  let _longPressed = false;
 
+  btn.addEventListener('touchstart', () => {
+    _longPressed = false;
+    _touchTimer = setTimeout(() => {
+      _longPressed = true;
+      const href = btn.dataset.href;
+      const ok = safeLink(href);
+      if (ok) window.open(ok, '_blank', 'noopener,noreferrer');
+    }, 600);
+  }, { passive: true });
+
+  btn.addEventListener('touchend', () => {
+    if (_touchTimer) clearTimeout(_touchTimer);
+  }, { passive: true });
+
+  btn.addEventListener('touchcancel', () => {
+    if (_touchTimer) clearTimeout(_touchTimer);
+  }, { passive: true });
+
+  btn.onclick = async (e) => {
+    e.stopPropagation();
+    if (_longPressed) { _longPressed = false; return; }
+
+    const href = btn.dataset.href;
     // Magnet открываем через скрытый <a>
     if (href.startsWith('magnet:')) {
       const a = document.createElement('a');
@@ -880,24 +902,37 @@ panel.querySelectorAll('.view-link-btn[data-href]').forEach(btn => {
       a.remove();
       return;
     }
-    
     const ok = safeLink(href);
-    if(!ok) return;
-    
+    if (!ok) return;
     // Логика скачивания с Flibusta
-    if(href.includes('flibusta.club')){
+    if (href.includes('flibusta.club')) {
       const safeName = (it.title || 'book').replace(/[\\\/:*?"<>|]/g, '_').trim().slice(0, 60);
       const cleanUrl = ok.replace('format=fb2.zip', 'format=fb2').replace('format=txt.zip', 'format=txt');
       const proxyUrl = 'https://polka-proxy.foress-tfiree.workers.dev/?url=' + encodeURIComponent(cleanUrl);
       downloadViaProxy(proxyUrl, safeName + '.fb2');
       return;
     }
-    
+    // 🎬 Kinogo → короткий тап = VLC, длинный уже отработал выше
+    if (/kinogo\./i.test(href)) {
+      try {
+        toast('Ищу видеопоток…', 'info');
+        const streams = await extractKinogoStreams(href);
+        const url = streams.hls || streams.dash;
+        const title = streams.title || it.title || 'Видео';
+        toast(`Нашёл: ${title} → VLC`, 'success');
+        openInVlc(url, title);
+      } catch (err) {
+        console.error('[kinogo]', err);
+        toast('Не удалось найти видео. Открываю сайт…', 'warn');
+        setTimeout(() => window.open(ok, '_blank', 'noopener,noreferrer'), 1500);
+      }
+      return;
+    }
     // Всё остальное (озвучка, оригинал, экстры) — открываем в новой вкладке
     window.open(ok, '_blank', 'noopener,noreferrer');
   };
 });
-
+  
 // ДОБАВЛЯЕМ ОБРАБОТЧИК ДЛЯ VK X
 panel.querySelectorAll('.vkx[data-vkx-query]').forEach(btn => {
   btn.onclick = async (e) => {
