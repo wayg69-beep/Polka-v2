@@ -371,22 +371,21 @@ function openInVlc(url, title) {
 /* ============ ИЗВЛЕЧЕНИЕ M3U8 ИЗ ПЛЕЕРА KINOGO ============ */
 
 /**
- * Извлекает m3u8/dash ссылки из iframe плееров kinogo (corevia, datavex, stravers)
+ * Извлекает m3u8/dash ссылки из iframe плееров kinogo (corevia, stravers, datavex)
  * @param {string} kinogoUrl — URL страницы фильма на kinogo.pl
- * @returns {Promise<{hls, dash, title}>}
+ * @returns {Promise<{hls, dash, title, source}>}
  */
 async function extractKinogoStreams(kinogoUrl) {
-  // 1. Загружаем страницу фильма
   const pageRes = await nativeFetch(kinogoUrl);
   if (!pageRes.ok) throw new Error('HTTP ' + pageRes.status);
   const pageHtml = await pageRes.text();
 
   const doc = new DOMParser().parseFromString(pageHtml, 'text/html');
 
-  // 2. Собираем все iframe-плееры в порядке приоритета
+  // Собираем все iframe-плееры
   const iframeUrls = [];
 
-  // Приоритет 1: meta embedUrl (обычно corevia/datavex)
+  // 1. meta embedUrl (обычно datavex)
   const embedMeta = doc.querySelector('meta[itemprop="embedUrl"]');
   if (embedMeta) {
     let url = embedMeta.getAttribute('content') || '';
@@ -394,23 +393,29 @@ async function extractKinogoStreams(kinogoUrl) {
     if (url) iframeUrls.push(url);
   }
 
-  // Приоритет 2: все iframe с data-src (stravers — ленивая загрузка)
+  // 2. Все iframe с data-src (stravers — ленивая загрузка)
   doc.querySelectorAll('iframe[data-src]').forEach(iframe => {
     let url = iframe.getAttribute('data-src') || '';
     if (url.startsWith('//')) url = 'https:' + url;
     if (url) iframeUrls.push(url);
   });
 
-  // Приоритет 3: обычные iframe src (datavex, trailer и т.д.)
+  // 3. Обычные iframe src
   doc.querySelectorAll('iframe[src]').forEach(iframe => {
     let url = iframe.getAttribute('src') || '';
     if (url.startsWith('//')) url = 'https:' + url;
     if (url && !url.startsWith('/trailer')) iframeUrls.push(url);
   });
 
+  // 4. Добавляем corevia как fallback (он работает даже когда datavex отдаёт 422)
+  const movieIdMatch = iframeUrls.find(u => u.includes('/embed/movie/'))?.match(/\/embed\/movie\/(\d+)/);
+  if (movieIdMatch) {
+    iframeUrls.push(`https://api.corevia.ws/embed/movie/${movieIdMatch[1]}`);
+  }
+
   if (!iframeUrls.length) throw new Error('Плееры не найдены на странице');
 
-  // 3. Пробуем каждый iframe по очереди
+  // Пробуем каждый iframe по очереди
   let lastError = null;
   for (const iframeUrl of iframeUrls) {
     try {
@@ -421,6 +426,7 @@ async function extractKinogoStreams(kinogoUrl) {
         'Origin': 'https://kinogo.pl'
       });
 
+      // Пропускаем 422 и другие ошибки
       if (!iframeRes.ok) {
         lastError = new Error(iframeUrl + ' → HTTP ' + iframeRes.status);
         continue;
@@ -432,11 +438,11 @@ async function extractKinogoStreams(kinogoUrl) {
         continue;
       }
 
-      // 4. Ищем m3u8 / dash ссылки регуляркой
+      // Ищем m3u8 / dash ссылки
       const m3u8Matches = iframeHtml.match(/https?:\/\/[^\s"'`<>]+\.m3u8[^\s"'`<>]*/gi) || [];
       const dashMatches = iframeHtml.match(/https?:\/\/[^\s"'`<>]+\.mpd[^\s"'`<>]*/gi) || [];
 
-      // Предпочитаем CDN interkh.com (он самый надёжный для VLC)
+      // Предпочитаем CDN interkh.com
       let hls = m3u8Matches.find(u => u.includes('interkh.com'))
               || m3u8Matches.find(u => u.includes('master.m3u8'))
               || m3u8Matches[0] || '';
@@ -447,7 +453,7 @@ async function extractKinogoStreams(kinogoUrl) {
         continue;
       }
 
-      // 5. Ищем title фильма
+      // Ищем title
       let title = '';
       const titleMatch = iframeHtml.match(/<title>([^<]+)<\/title>/i);
       if (titleMatch) title = titleMatch[1].trim();
@@ -461,6 +467,7 @@ async function extractKinogoStreams(kinogoUrl) {
 
   throw lastError || new Error('Ни один плеер не вернул видеопоток');
 }
+
 
 /**
  * Открывает видео во VLC через Android Intent
