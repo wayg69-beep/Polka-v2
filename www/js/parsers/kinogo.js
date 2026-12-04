@@ -356,131 +356,6 @@ async function extractKinogoStreams(kinogoUrl) {
   return { hls, dash, title };
 }
 
-/**
- * Открывает видео во VLC через Android Intent
- */
-function openInVlc(url, title) {
-  const intent = `intent:${url}#Intent;type=video/*;S.title=${encodeURIComponent(title || '')};package=org.videolan.vlc;end`;
-  const a = document.createElement('a');
-  a.href = intent;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
-
-/* ============ ИЗВЛЕЧЕНИЕ M3U8 ИЗ ПЛЕЕРА KINOGO ============ */
-
-/**
- * Извлекает m3u8/dash ссылки из iframe плееров kinogo (corevia, stravers, datavex)
- * @param {string} kinogoUrl — URL страницы фильма на kinogo.pl
- * @returns {Promise<{hls, dash, title, source}>}
- */
-async function extractKinogoStreams(kinogoUrl) {
-  const pageRes = await nativeFetch(kinogoUrl);
-  if (!pageRes.ok) throw new Error('HTTP ' + pageRes.status);
-  const pageHtml = await pageRes.text();
-
-  const doc = new DOMParser().parseFromString(pageHtml, 'text/html');
-
-  // Собираем все iframe-плееры
-  const iframeUrls = [];
-
-  // 1. meta embedUrl (обычно datavex)
-  const embedMeta = doc.querySelector('meta[itemprop="embedUrl"]');
-  if (embedMeta) {
-    let url = embedMeta.getAttribute('content') || '';
-    if (url.startsWith('//')) url = 'https:' + url;
-    if (url) iframeUrls.push(url);
-  }
-
-  // 2. Все iframe с data-src (stravers — ленивая загрузка)
-  doc.querySelectorAll('iframe[data-src]').forEach(iframe => {
-    let url = iframe.getAttribute('data-src') || '';
-    if (url.startsWith('//')) url = 'https:' + url;
-    if (url) iframeUrls.push(url);
-  });
-
-  // 3. Обычные iframe src
-  doc.querySelectorAll('iframe[src]').forEach(iframe => {
-    let url = iframe.getAttribute('src') || '';
-    if (url.startsWith('//')) url = 'https:' + url;
-    if (url && !url.startsWith('/trailer')) iframeUrls.push(url);
-  });
-
-  // 4. Добавляем corevia как fallback (он работает даже когда datavex отдаёт 422)
-  const movieIdMatch = iframeUrls.find(u => u.includes('/embed/movie/'))?.match(/\/embed\/movie\/(\d+)/);
-  if (movieIdMatch) {
-    iframeUrls.push(`https://api.corevia.ws/embed/movie/${movieIdMatch[1]}`);
-  }
-
-  if (!iframeUrls.length) throw new Error('Плееры не найдены на странице');
-
-  // Пробуем каждый iframe по очереди
-  let lastError = null;
-  for (const iframeUrl of iframeUrls) {
-    try {
-      const iframeRes = await nativeFetch(iframeUrl, {
-        'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Referer': 'https://kinogo.pl/',
-        'Origin': 'https://kinogo.pl'
-      });
-
-      // Пропускаем 422 и другие ошибки
-      if (!iframeRes.ok) {
-        lastError = new Error(iframeUrl + ' → HTTP ' + iframeRes.status);
-        continue;
-      }
-
-      const iframeHtml = await iframeRes.text();
-      if (iframeHtml.length < 500) {
-        lastError = new Error(iframeUrl + ' → пустой ответ');
-        continue;
-      }
-
-      // Ищем m3u8 / dash ссылки
-      const m3u8Matches = iframeHtml.match(/https?:\/\/[^\s"'`<>]+\.m3u8[^\s"'`<>]*/gi) || [];
-      const dashMatches = iframeHtml.match(/https?:\/\/[^\s"'`<>]+\.mpd[^\s"'`<>]*/gi) || [];
-
-      // Предпочитаем CDN interkh.com
-      let hls = m3u8Matches.find(u => u.includes('interkh.com'))
-              || m3u8Matches.find(u => u.includes('master.m3u8'))
-              || m3u8Matches[0] || '';
-      let dash = dashMatches[0] || '';
-
-      if (!hls && !dash) {
-        lastError = new Error(iframeUrl + ' → m3u8/dash не найдены');
-        continue;
-      }
-
-      // Ищем title
-      let title = '';
-      const titleMatch = iframeHtml.match(/<title>([^<]+)<\/title>/i);
-      if (titleMatch) title = titleMatch[1].trim();
-
-      return { hls, dash, title, source: iframeUrl };
-    } catch (e) {
-      lastError = e;
-      continue;
-    }
-  }
-
-  throw lastError || new Error('Ни один плеер не вернул видеопоток');
-}
-
-
-/**
- * Открывает видео во VLC через Android Intent
- */
-function openInVlc(url, title) {
-  const intent = `intent:${url}#Intent;type=video/*;S.title=${encodeURIComponent(title || '')};package=org.videolan.vlc;end`;
-  const a = document.createElement('a');
-  a.href = intent;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-}
-
 // Обработчики кнопок
 document.getElementById('kinogoClose').onclick = closeKinogoModal;
 document.getElementById('kinogoModal').onclick = (e) => {
@@ -489,3 +364,101 @@ document.getElementById('kinogoModal').onclick = (e) => {
 document.getElementById('kinogoQuery').addEventListener('keydown', (e) => {
   if(e.key === 'Enter'){ e.preventDefault(); e.target.blur(); runKinogoSearch(); }
 });
+
+/* ============ ВНУТРЕННИЙ ПЛЕЕР KINOGO (iframe embed) ============ */
+let _kinogoModal = null;
+window._kinogoPlayerOpen = false;
+
+async function _kpmHideBars(){
+  try{
+    const P = (window.Capacitor && Capacitor.Plugins) || {};
+    if (P.SystemBars && P.SystemBars.hide) await P.SystemBars.hide();
+    else if (P.StatusBar && P.StatusBar.hide) await P.StatusBar.hide();
+  }catch(e){}
+}
+async function _kpmShowBars(){
+  try{
+    const P = (window.Capacitor && Capacitor.Plugins) || {};
+    if (P.SystemBars && P.SystemBars.show) await P.SystemBars.show();
+    else if (P.StatusBar && P.StatusBar.show) await P.StatusBar.show();
+  }catch(e){}
+}
+
+/**
+ * Открывает карточку с родным плеером kinogo (corevia embed).
+ * Их cdn.js внутри iframe сам подписывает сегменты (/x-en-x/), поэтому всё играет.
+ */
+async function openKinogoPlayer(kinogoUrl, title){
+  const pageRes = await nativeFetch(kinogoUrl);
+  if (!pageRes.ok) throw new Error('HTTP ' + pageRes.status);
+  const doc = new DOMParser().parseFromString(await pageRes.text(), 'text/html');
+
+  let embed = doc.querySelector('meta[itemprop="embedUrl"]')?.getAttribute('content') || '';
+  if (embed.startsWith('//')) embed = 'https:' + embed;
+  if (!embed) {
+    const f = doc.querySelector('iframe[data-src], iframe[src]');
+    embed = f ? (f.getAttribute('data-src') || f.getAttribute('src') || '') : '';
+    if (embed.startsWith('//')) embed = 'https:' + embed;
+  }
+  if (!embed) throw new Error('Не нашёл embed плеера');
+
+  await closeKinogoPlayer();
+  _kinogoModal = document.createElement('div');
+  _kinogoModal.className = 'kinogo-player-modal';
+  _kinogoModal.innerHTML =
+    '<div class="kpm-card">' +
+      '<div class="kpm-head">' +
+        '<span class="kpm-title"></span>' +
+        '<button type="button" class="kpm-close" aria-label="Закрыть">✕</button>' +
+      '</div>' +
+      '<iframe class="kpm-frame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>' +
+    '</div>';
+  _kinogoModal.querySelector('.kpm-title').textContent = title || 'Плеер';
+  _kinogoModal.querySelector('.kpm-close').onclick = () => closeKinogoPlayer();
+  _kinogoModal.querySelector('.kpm-frame').src = embed;
+
+  document.body.appendChild(_kinogoModal);
+  _kinogoModal.classList.add('on');
+  window._kinogoPlayerOpen = true;
+}
+
+async function closeKinogoPlayer(){
+  if (!_kinogoModal) return;
+  const m = _kinogoModal;
+  _kinogoModal = null;
+  window._kinogoPlayerOpen = false;
+  m.remove();
+  if (document.fullscreenElement) { try{ await document.exitFullscreen(); }catch(e){} }
+  await _kpmShowBars();
+}
+
+/* Фуллскрин самого плеера: статус-бар уезжает и возвращается */
+document.addEventListener('fullscreenchange', () => {
+  if (!window._kinogoPlayerOpen) return;
+  if (document.fullscreenElement) _kpmHideBars(); else _kpmShowBars();
+});
+
+window.addEventListener('keydown', e => { if (e.key === 'Escape') closeKinogoPlayer(); });
+
+/* Жест «назад»: фуллскрин → выйти из фуллскрина, иначе закрыть модалку к карточке */
+(function(){
+  const P = window.Capacitor && Capacitor.Plugins;
+  if (!P || !P.App) return;
+  // Пока открыт наш плеер, не даём обработчику init.js выйти из приложения
+  if (P.App.exitApp && !P.App.__kpmExitPatched) {
+    const orig = P.App.exitApp.bind(P.App);
+    P.App.__kpmExitPatched = true;
+    P.App.exitApp = function(){
+      if (window._kinogoPlayerOpen) return Promise.resolve();
+      return orig();
+    };
+  }
+  // Регистрируем после init.js, чтобы закрывать модалку последним в цепочке
+  setTimeout(() => {
+    P.App.addListener('backButton', () => {
+      if (!window._kinogoPlayerOpen) return;
+      if (document.fullscreenElement) { document.exitFullscreen(); return; }
+      closeKinogoPlayer();
+    });
+  }, 0);
+})();
