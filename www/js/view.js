@@ -880,11 +880,9 @@ panel.querySelectorAll('.view-link-btn[data-href]').forEach(btn => {
       if (ok) window.open(ok, '_blank', 'noopener,noreferrer');
     }, 600);
   }, { passive: true });
-
   btn.addEventListener('touchend', () => {
     if (_touchTimer) clearTimeout(_touchTimer);
   }, { passive: true });
-
   btn.addEventListener('touchcancel', () => {
     if (_touchTimer) clearTimeout(_touchTimer);
   }, { passive: true });
@@ -917,19 +915,20 @@ panel.querySelectorAll('.view-link-btn[data-href]').forEach(btn => {
       return;
     }
 
-    // 🎬 Kinogo: короткий тап → VLC с m3u8
-    if (/kinogo\./i.test(href) && typeof extractKinogoStreams === 'function') {
+    // 🎬 Kinogo: короткий тап → внутренний плеер Полки
+    if (/kinogo\./i.test(href) && typeof openKinogoPlayer === 'function') {
+      const orig = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = 'Открываю…';
       try {
-        if (typeof toast === 'function') toast('Ищу видеопоток…', 'info');
-        const streams = await extractKinogoStreams(href);
-        const url = streams.hls || streams.dash;
-        const title = streams.title || it.title || 'Видео';
-        if (typeof toast === 'function') toast(`Нашёл: ${title} → VLC`, 'success');
-        openInVlc(url, title);
+        await openKinogoPlayer(ok, it.title);
       } catch (err) {
-        console.error('[kinogo]', err);
-        if (typeof toast === 'function') toast('Не удалось найти видео. Открываю сайт…', 'warn');
-        setTimeout(() => window.open(ok, '_blank', 'noopener,noreferrer'), 1500);
+        console.error('[kinogo player]', err);
+        toast('Плеер не открылся: ' + err.message, 'warn');
+        window.open(ok, '_blank', 'noopener,noreferrer');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = orig;
       }
       return;
     }
